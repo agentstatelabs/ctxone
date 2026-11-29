@@ -7,6 +7,15 @@ the project's release tags (`vMAJOR.MINOR.PATCH`). Most releases go up by
 (sync between Hubs) and v1.4.0 (ASD judgment on the Hub) went up a minor
 version.
 
+## [Unreleased]
+
+### Fixed
+- **A `ctx db backup` snapshot is no longer pruned.** The rolling snapshots kept the newest `CTXONE_BACKUP_KEEP` files named `<db>.bak.*`, manual ones included. So a snapshot taken before a risky operation was gone about that many intervals later, two and a half hours with the defaults. Now only automatic snapshots are pruned: those named `<db>.bak.` plus a bare timestamp.
+  - **Manual snapshots are named `<db>.bak.manual-<utc>`** and are kept until you delete them. This covers `ctx db backup`, `POST /api/admin/backup` and the snapshot `ctx db upgrade` takes before it changes the schema. Each is a full copy of the db, so delete the ones you're done with.
+  - **`--suffix` refuses a bare timestamp,** which would be pruned as automatic, and a path separator; the endpoint answers **400**.
+  - **The endpoint's response adds `"kept_until_deleted": true`,** and `ctx db backup` says the snapshot is kept only when the Hub reports it.
+  - **DATA_SAFETY.md no longer offers `ctx db backup --out PATH`,** which never existed. The snapshot is always written beside the db; copy it to keep a copy elsewhere. Its `ctx db restore` example now passes the required `--to`.
+
 ## [v1.4.1] — 2026-11-27
 
 Taints, reminders and the epoch a plan's close seals record the device they came from too, on AgentStateGraph 1.7.0, so every commit the Hub makes for a caller now carries it. Reminder and plan-close epoch commits are now the caller's, not `system`'s.

@@ -51,9 +51,16 @@ Two snapshot triggers, both on by default:
   `CTXONE_BACKUP_INTERVAL_SECS`, set to `0` to disable), the hub repeats
   the snapshot.
 
-The hub keeps the last `K` snapshots (default `5`, configurable via
-`CTXONE_BACKUP_KEEP`) and prunes older ones. Snapshots live next to the
-db file, so any backup tool that grabs the db's directory grabs them too.
+The hub keeps the last `K` of these automatic snapshots (default `5`,
+configurable via `CTXONE_BACKUP_KEEP`) and prunes older ones. With the
+default 30-minute interval, that's about two and a half hours of
+history. Snapshots live next to the db file, so any backup tool that
+grabs the db's directory grabs them too.
+
+Only automatic snapshots are pruned: files named `<db>.bak.` plus a bare
+timestamp (`20260428T143022Z`, or `20260428T143022Z_1` after a
+same-second restart). A snapshot you take with `ctx db backup` is named
+`<db>.bak.manual-<utc>` and is never pruned (see below).
 
 Example layout after a few hours:
 
@@ -105,11 +112,26 @@ the path:
 
 ```bash
 $ ctx db backup
-Snapshot: /Users/user/.ctxone/memory.db.bak.20260428T172145Z
+Snapshot written: /Users/user/.ctxone/memory.db.bak.manual-20260428T172145Z
+It's kept until you delete it: the hub prunes only its own automatic snapshots.
 ```
 
-Pass `--out PATH` to write to a specific destination. Use this before
-risky operations (schema migrations, bulk imports, big refactors).
+Use this before risky operations (schema upgrades, bulk imports, big
+refactors); `ctx db upgrade` takes one itself. The snapshot stays until
+you delete it, because the rolling prune counts only the automatic
+snapshots. Each one is a full copy of the db, so delete the ones you're
+done with.
+
+`--suffix NAME` names it `<db>.bak.NAME` instead, e.g.
+`ctx db backup --suffix pre-upgrade`. A bare timestamp is refused,
+because that's how automatic snapshots are named, and so is a name with a
+path separator. The snapshot is always written next to the db; to keep a
+copy elsewhere, copy the file once it's written.
+
+Before this was fixed, manual snapshots were pruned along with the
+automatic ones, so one taken before a risky operation was gone about
+`CTXONE_BACKUP_KEEP` intervals later. A hub from before the fix doesn't
+print the "kept" line.
 
 ### `ctx db restore`
 
@@ -118,7 +140,7 @@ command refuses to proceed if the lockfile shows a live PID — same gate
 that prevents two hubs racing on one db).
 
 ```bash
-$ ctx db restore ./target/ctxone.db.bak.20260428T143022Z
+$ ctx db restore ./target/ctxone.db.bak.20260428T143022Z --to ./target/ctxone.db
 About to restore from /Users/user/.../bak.20260428T143022Z
 Current db will be moved to /Users/user/.../ctxone.db.pre-restore-1745882519
 Continue? [y/N]:
@@ -171,6 +193,6 @@ Each failed check ships with a one-line fix in the `Suggestions:` block.
 | Env var | Default | Effect |
 |---|---|---|
 | `CTXONE_BACKUP_INTERVAL_SECS` | `1800` (30min) | Rolling snapshot cadence. `0` disables rolling snapshots (startup snapshot still runs). |
-| `CTXONE_BACKUP_KEEP` | `5` | How many snapshots to keep before pruning oldest. |
+| `CTXONE_BACKUP_KEEP` | `5` | How many automatic snapshots to keep before pruning the oldest. Manual ones (`ctx db backup`) aren't counted or pruned. |
 
 That's it. Everything else is automatic.

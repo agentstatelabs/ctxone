@@ -1846,6 +1846,80 @@ async fn project_detect_passes_on_a_clients_unreadable_marker() {
     );
 }
 
+// -- Admin backup --
+
+/// `ctx db backup` before a risky operation has to still be there after
+/// it. The rolling snapshots used to prune manual ones with their own,
+/// so a manual snapshot lasted about `CTXONE_BACKUP_KEEP` intervals.
+#[tokio::test]
+async fn admin_backup_is_manual_and_survives_the_rolling_prune() {
+    let (dir, _repo, router) = sqlite_router();
+    let db = dir.path().join("hub.db").to_string_lossy().to_string();
+
+    let (status, body) = call_json(router.clone(), post_json("/api/admin/backup", json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["kept_until_deleted"], true, "{body}");
+    let manual = std::path::PathBuf::from(body["path"].as_str().unwrap());
+    let name = manual.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(name.starts_with("hub.db.bak.manual-"), "{name}");
+
+    let (status, body) = call_json(
+        router.clone(),
+        post_json("/api/admin/backup", json!({ "suffix": "pre-upgrade" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let named = std::path::PathBuf::from(body["path"].as_str().unwrap());
+    assert!(named.to_string_lossy().ends_with("hub.db.bak.pre-upgrade"));
+
+    // The hub's next startup or rolling snapshot, kept to one. Both manual
+    // snapshots are older than it, so a prune that counted them would
+    // delete them.
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    ctxone_hub::backup::snapshot_and_prune(&db, 1);
+    // A second one in the same second gets a `_1` counter, still automatic.
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    ctxone_hub::backup::snapshot_and_prune(&db, 1);
+    assert!(manual.exists(), "manual snapshot was pruned");
+    assert!(named.exists(), "named snapshot was pruned");
+
+    let automatic = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| {
+            n.strip_prefix("hub.db.bak.")
+                .is_some_and(ctxone_hub::backup::is_automatic_suffix)
+        })
+        .count();
+    assert_eq!(automatic, 1, "automatic snapshots are still pruned to keep");
+}
+
+#[tokio::test]
+async fn admin_backup_refuses_automatic_names_and_paths() {
+    let (dir, _repo, router) = sqlite_router();
+    for suffix in [
+        "20261128T053448Z",
+        "20261128T053448Z_2",
+        "../escape",
+        "a\\b",
+        "",
+    ] {
+        let (status, body) = call_raw(
+            router.clone(),
+            post_json("/api/admin/backup", json!({ "suffix": suffix })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{suffix:?}: {body}");
+    }
+    let written = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains(".bak."))
+        .count();
+    assert_eq!(written, 0, "a refused backup wrote a snapshot");
+}
+
 #[tokio::test]
 async fn projects_require_sqlite_backend() {
     // The default memory-backed test router has no db_path.

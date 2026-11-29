@@ -208,7 +208,7 @@ Override per agent with `--path` (topology C). A bare `ctxone-hub` with no
 | `CTXONE_SERVE_SYNC` | `1` = same as `--serve-sync` |
 | `CTXONE_SYNC_MAX_PUSH_MB` | Same as `--sync-max-push-mb` |
 | `CTXONE_SYNC_EVERY` | How often a hub that syncs with a remote pulls and pushes, in seconds (default 300; `0` turns the background sync off) |
-| `CTXONE_BACKUP_KEEP` | Startup snapshots to retain (default 5) |
+| `CTXONE_BACKUP_KEEP` | Automatic (startup and rolling) snapshots to retain (default 5); `ctx db backup` snapshots aren't pruned |
 | `CTXONE_BACKUP_INTERVAL_SECS` | Background VACUUM-INTO snapshot interval (default 1800; 0 disables) |
 | `RUST_LOG` | Log level (`info` default) |
 

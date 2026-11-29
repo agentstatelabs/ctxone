@@ -1508,10 +1508,13 @@ enum TaintAction {
 #[derive(Subcommand, Debug)]
 enum DbAction {
     /// Trigger a snapshot of the hub's live db. The hub responds
-    /// with the path it wrote (under <db>.bak.<utc>). Cheap — runs
-    /// against a live hub via SQLite VACUUM INTO.
+    /// with the path it wrote (<db>.bak.manual-<utc>). Cheap — runs
+    /// against a live hub via SQLite VACUUM INTO. The snapshot is kept
+    /// until you delete it: only the hub's automatic snapshots are pruned.
     Backup {
-        /// Optional suffix override. Default: current UTC timestamp.
+        /// Name the snapshot <db>.bak.<SUFFIX>. Default: manual-<UTC
+        /// timestamp>. A bare timestamp is refused, since that's how
+        /// the automatic (pruned) snapshots are named.
         #[arg(long)]
         suffix: Option<String>,
     },
@@ -10241,6 +10244,13 @@ async fn handle_db(
             emit(format, &parsed, |v| {
                 let path = v.get("path").and_then(|x| x.as_str()).unwrap_or("?");
                 println!("Snapshot written: {}", path);
+                // A hub from before this field prunes manual snapshots
+                // with its automatic ones, so say nothing for it.
+                if v["kept_until_deleted"].as_bool() == Some(true) {
+                    println!(
+                        "It's kept until you delete it: the hub prunes only its own automatic snapshots."
+                    );
+                }
             });
         }
         DbAction::Restore { snapshot, to, yes } => {
