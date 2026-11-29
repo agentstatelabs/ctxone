@@ -7,7 +7,9 @@ the project's release tags (`vMAJOR.MINOR.PATCH`). Most releases go up by
 (sync between Hubs) and v1.4.0 (ASD judgment on the Hub) went up a minor
 version.
 
-## [Unreleased]
+## [v1.4.2] — 2026-11-28
+
+A snapshot you take with `ctx db backup` now stays until you delete it. The Hub's rolling snapshots used to prune it along with their own, so a backup taken before a risky operation was gone about two and a half hours later.
 
 ### Fixed
 - **A `ctx db backup` snapshot is no longer pruned.** The rolling snapshots kept the newest `CTXONE_BACKUP_KEEP` files named `<db>.bak.*`, manual ones included. So a snapshot taken before a risky operation was gone about that many intervals later, two and a half hours with the defaults. Now only automatic snapshots are pruned: those named `<db>.bak.` plus a bare timestamp.
