@@ -7874,13 +7874,18 @@ async fn record_reminder_handler(
 
 #[derive(Deserialize, Default)]
 struct AdminBackupRequest {
-    /// Optional: override the snapshot suffix. Default = current UTC.
+    /// Optional: override the snapshot suffix. Default =
+    /// `manual-<current UTC>`.
     suffix: Option<String>,
 }
 
-/// `POST /api/admin/backup` — VACUUM INTO `<db>.bak.<suffix>`. Returns
-/// the snapshot path. Errors with 400 if storage isn't sqlite (no
-/// path to back up). Used by `ctx db backup`.
+/// `POST /api/admin/backup` — VACUUM INTO `<db>.bak.manual-<utc>`, or
+/// `<db>.bak.<suffix>`. Returns the snapshot path. The rolling prune
+/// leaves it alone: only the hub's own automatic snapshots are pruned
+/// (`backup::prune`), so this one stays until someone deletes it.
+/// Errors with 400 if storage isn't sqlite (no path to back up), or if
+/// `suffix` is shaped like an automatic snapshot's name or holds a path
+/// separator. Used by `ctx db backup` and `ctx db upgrade`.
 #[instrument(skip_all)]
 async fn admin_backup(
     s: HubState,
@@ -7890,9 +7895,15 @@ async fn admin_backup(
         StatusCode::BAD_REQUEST,
         "backup requires sqlite storage (db_path is unset)".to_string(),
     ))?;
-    let suffix = body
-        .and_then(|b| b.0.suffix)
-        .unwrap_or_else(crate::backup::iso_utc_compact);
+    let suffix = match body.and_then(|b| b.0.suffix) {
+        Some(suffix) => {
+            if let Some(why) = crate::backup::manual_suffix_error(&suffix) {
+                return Err((StatusCode::BAD_REQUEST, why));
+            }
+            suffix
+        }
+        None => crate::backup::manual_suffix(),
+    };
     // VACUUM INTO can take a moment on a large db — run on a blocking
     // thread so we don't park the async runtime.
     let db_path_owned = db_path.to_string();
@@ -7905,6 +7916,9 @@ async fn admin_backup(
     Ok(Json(serde_json::json!({
         "status": "ok",
         "path": path.to_string_lossy(),
+        // The rolling prune never removes it. Older hubs leave this out,
+        // and they do prune it.
+        "kept_until_deleted": true,
     })))
 }
 

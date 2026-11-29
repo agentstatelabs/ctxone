@@ -710,14 +710,17 @@ missing, then removes them. `ctx agents status` reports both, and
 ### `ctx db backup [--suffix <NAME>]`
 
 Trigger a snapshot of the live db. The hub responds with the path it
-wrote (under `<db>.bak.<utc>`). Cheap — runs against a live hub via
-SQLite `VACUUM INTO`, no downtime.
+wrote (`<db>.bak.manual-<utc>`). Cheap — runs against a live hub via
+SQLite `VACUUM INTO`, no downtime. The snapshot is kept until you delete
+it: the hub prunes only its own automatic snapshots
+(`CTXONE_BACKUP_KEEP`). See [DATA_SAFETY.md](DATA_SAFETY.md).
 
 ```
 USAGE: ctx db backup [OPTIONS]
 
 OPTIONS:
-      --suffix <NAME>  Override the .bak.<...> suffix (default: UTC)
+      --suffix <NAME>  Name it <db>.bak.<NAME> (default: manual-<UTC>). A bare
+                       timestamp or a path separator is refused.
 ```
 
 ### `ctx db restore <SNAPSHOT> --to <DB_PATH> [--yes]`
