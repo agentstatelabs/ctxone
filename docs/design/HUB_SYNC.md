@@ -1,12 +1,12 @@
 # Design: Hub Sync — your memory on every machine, shared with your team
 
 **Status:** built for your own account (updated 2026-12-01), on
-AgentStateGraph 1.8.0. Each machine's Hub pushes to and pulls from a Hub that
+AgentStateGraph 1.9.0. Each machine's Hub pushes to and pulls from a Hub that
 serves sync ([CONNECT_A_HUB.md](../CONNECT_A_HUB.md#sync-your-own-hub-with-a-remote-one)),
 and commits carry the device they came from (t-016).
 Still to come: sharing a workspace with
 a team (AgentStateGraph 1.8.0 keeps a handle's reads in its namespace, Plan F
-t-005; namespaced taints and reminders, t-011, are still to come), device-code login, and opt-in
+t-005, and 1.9.0 its taints and reminders, t-011; the Hub doesn't use either yet), device-code login, and opt-in
 turn sync. See [Tasks](#tasks). · **Plan:** `ctx-hub-sync`
 **Builds on:**
 - AgentStateGraph Plan G: git-style push/pull, a control ref for taints, reminders and epochs, and push guards.
@@ -119,7 +119,7 @@ One real store, 2026-10-06, read-only.
 | `/docs/*`, `/ctxone/branches/*` | Yes | Small. |
 | `/ctxone/schema_version` | Yes | The hub uses it as a compatibility gate. |
 | `/_meta/*` | No | Owned by AgentStateGraph. |
-| Taints, reminders, epochs | Yes, via the ASG control ref | Not yet scoped by namespace (ASG Plan F t-011), so every workspace syncs to your own space. A reminder runs its commands only where it was made or approved; seals from before workspaces stay local. See "Side tables". |
+| Taints, reminders, epochs | Yes, via the ASG control ref | Not yet scoped by namespace: AgentStateGraph 1.9.0 can (Plan F t-011), but the Hub makes every one store-wide, so every workspace syncs to your own space. A reminder runs its commands only where it was made or approved; seals from before workspaces stay local. See "Side tables". |
 | `projects` table: id, remote, display name | Yes, in the personal namespace | Today it's SQL outside the graph, so it wouldn't sync. |
 | `project_paths` table (absolute paths) | No | Machine-local. |
 | `ctxone_sessions` usage table | Rolled up into the envelope | The hub needs usage for plan cost and savings views. |
@@ -349,7 +349,7 @@ shared by every workspace in a store, as
 | t-008, t-009 | Plan G t-001 (control ref) and Plan F t-005 (namespace scoping) |
 | t-015 | Plan G t-004 and t-006, with the sync server as an embeddable service |
 | t-016 | Plan F's per-call context (or a task-store hook) carrying a device id |
-| All of the above | An AgentStateGraph release containing them: 1.5.1 brought Plan G, 1.5.3 joining unrelated histories, seals over history a store never received, and local epochs, 1.6.0 the per-call context, 1.7.0 taints, epochs and reminders that take it, and 1.8.0 per-caller handles that keep reads in their namespace. CTXone is on 1.8.0. |
+| All of the above | An AgentStateGraph release containing them: 1.5.1 brought Plan G, 1.5.3 joining unrelated histories, seals over history a store never received, and local epochs, 1.6.0 the per-call context, 1.7.0 taints, epochs and reminders that take it, 1.8.0 per-caller handles that keep reads in their namespace, and 1.9.0 taints and reminders in a namespace. CTXone is on 1.9.0. |
 
 ## Not in this design
 
