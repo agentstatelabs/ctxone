@@ -7,6 +7,16 @@ the project's release tags (`vMAJOR.MINOR.PATCH`). Most releases go up by
 (sync between Hubs) and v1.4.0 (ASD judgment on the Hub) went up a minor
 version.
 
+## [Unreleased]
+
+### Changed
+- **Built on AgentStateGraph 1.8.0** (was 1.7.0).
+  - **A Postgres Hub stays fast for a new tenant.** On AgentStateGraph's Postgres tables, a lookup by key, and each step of a history walk, used to read all of the tenant's rows whenever the table's statistics predated the tenant or the table had never been analyzed. On a shared Hub, that's every new tenant until autoanalyze catches up. A walk of 100,000 commits took about 150 s, and a sync import, which looks up each commit it receives, slowed down quadratically. Each is now one primary-key seek, under a millisecond.
+  - **On a Postgres Hub, the first start upgrades AgentStateGraph's schema from version 7 to 9.** Version 8 adds two tables, `namespace_commits` and `namespace_commits_built`, and version 9 drops an index nothing reads now. Version 9 is a contract: a Hub on CTXone v1.4.2 or earlier then refuses the database (`schema_too_new`). So upgrade every Hub that shares a database at once, and back up first. Going back to an older Hub needs the SQL in AgentStateGraph 1.8.0's CHANGELOG run by hand.
+  - **With row-level security on, switch it on again after the upgrade.** The new tables come with the tenant policy, but row-level security is off for them. The Hub warns at startup that it's on for only some tables, and `ctxone-hub db row-security on`, run as the tables' owner, covers the rest.
+  - **A SQLite Hub** gets the same two tables (AgentStateGraph's SQLite schema 2). That change is additive, so an older Hub still opens the file.
+  - **`ctxone-hub tenant purge` knows the two new tables.** A purge refuses a database with a `tenant_id` table it doesn't know, so without them it would refuse every upgraded database.
+
 ## [v1.4.2] — 2026-11-28
 
 A snapshot you take with `ctx db backup` now stays until you delete it. The Hub's rolling snapshots used to prune it along with their own, so a backup taken before a risky operation was gone about two and a half hours later.
