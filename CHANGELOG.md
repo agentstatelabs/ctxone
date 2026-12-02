@@ -7,7 +7,9 @@ the project's release tags (`vMAJOR.MINOR.PATCH`). Most releases go up by
 (sync between Hubs) and v1.4.0 (ASD judgment on the Hub) went up a minor
 version.
 
-## [Unreleased]
+## [v1.4.4] — 2026-12-01
+
+Built on AgentStateGraph 1.9.0, so a sync pull or a merge on a long history reads only the commits since the branches split: under 20 ms rather than 15 s on Postgres at 100,000 commits. The schema upgrade on first start only adds, so a Hub on v1.4.3 keeps working on an upgraded database. From v1.4.2 or earlier it is still the one-way upgrade that v1.4.3 describes: upgrade every Hub that shares a database at once, and back up first.
 
 ### Changed
 - **Built on AgentStateGraph 1.9.0** (was 1.8.0).
