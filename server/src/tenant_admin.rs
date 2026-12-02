@@ -391,6 +391,9 @@ pub const TENANT_TABLES: &[&str] = &[
     "asg_history_milestone",
     "namespace_commits",
     "namespace_commits_built",
+    "commit_generations",
+    "epoch_sealed_commits",
+    "epoch_sealed_indexed",
     // The Hub's own (crate::hub_store).
     "ctxone_project_paths",
     "ctxone_projects",
