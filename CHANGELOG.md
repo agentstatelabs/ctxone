@@ -7,9 +7,7 @@ the project's release tags (`vMAJOR.MINOR.PATCH`). Most releases go up by
 (sync between Hubs) and v1.4.0 (ASD judgment on the Hub) went up a minor
 version.
 
-## [v1.4.3] — 2026-12-01
-
-Built on AgentStateGraph 1.8.0, so a Postgres Hub stays fast for a tenant newer than its database's statistics; before, a sync import there slowed down quadratically. On Postgres the first start is a one-way upgrade: a Hub on v1.4.2 or earlier then refuses the database. So upgrade every Hub that shares a database at once, and back up first.
+## [Unreleased]
 
 ### Changed
 - **Built on AgentStateGraph 1.9.0** (was 1.8.0).
@@ -20,6 +18,12 @@ Built on AgentStateGraph 1.8.0, so a Postgres Hub stays fast for a tenant newer 
   - **A SQLite Hub** gets the same column and tables (AgentStateGraph's SQLite schemas 3 and 4). Both changes only add, so an older Hub still opens the file.
   - **`ctxone-hub tenant purge` knows the three new tables.** Without them it would refuse every upgraded database.
   - **The Hub's taints and reminders stay store-wide.** AgentStateGraph 1.9.0 lets a taint or reminder belong to a namespace, but the Hub makes each one without, as before, so each still applies in, and syncs with, every workspace.
+
+## [v1.4.3] — 2026-12-01
+
+Built on AgentStateGraph 1.8.0, so a Postgres Hub stays fast for a tenant newer than its database's statistics; before, a sync import there slowed down quadratically. On Postgres the first start is a one-way upgrade: a Hub on v1.4.2 or earlier then refuses the database. So upgrade every Hub that shares a database at once, and back up first.
+
+### Changed
 - **Built on AgentStateGraph 1.8.0** (was 1.7.0).
   - **A Postgres Hub stays fast for a new tenant.** On AgentStateGraph's Postgres tables, a lookup by key, and each step of a history walk, used to read all of the tenant's rows whenever the table's statistics predated the tenant or the table had never been analyzed. On a shared Hub, that's every new tenant until autoanalyze catches up. A walk of 100,000 commits took about 150 s, and a sync import, which looks up each commit it receives, slowed down quadratically. Each is now one primary-key seek, under a millisecond.
   - **On a Postgres Hub, the first start upgrades AgentStateGraph's schema from version 7 to 9.** Version 8 adds two tables, `namespace_commits` and `namespace_commits_built`, and version 9 drops an index nothing reads now. Version 9 is a contract: a Hub on CTXone v1.4.2 or earlier then refuses the database (`schema_too_new`). So upgrade every Hub that shares a database at once, and back up first. Going back to an older Hub needs the SQL in AgentStateGraph 1.8.0's CHANGELOG run by hand.
