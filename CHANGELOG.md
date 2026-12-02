@@ -7,7 +7,9 @@ the project's release tags (`vMAJOR.MINOR.PATCH`). Most releases go up by
 (sync between Hubs) and v1.4.0 (ASD judgment on the Hub) went up a minor
 version.
 
-## [Unreleased]
+## [v1.4.3] — 2026-12-01
+
+Built on AgentStateGraph 1.8.0, so a Postgres Hub stays fast for a tenant newer than its database's statistics; before, a sync import there slowed down quadratically. On Postgres the first start is a one-way upgrade: a Hub on v1.4.2 or earlier then refuses the database. So upgrade every Hub that shares a database at once, and back up first.
 
 ### Changed
 - **Built on AgentStateGraph 1.8.0** (was 1.7.0).
