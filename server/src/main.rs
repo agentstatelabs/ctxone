@@ -8,6 +8,7 @@
 //!                             ctxone-hub --path /data/ctxone.db
 //! Many tenants, one database: ctxone-hub --http --tenants-file <PATH> --database-url <URL>
 //! Their tenants and tokens:   ctxone-hub tenant add|list|rotate|disable|enable|purge
+//! A tenant's data, moved:     ctxone-hub tenant export|import
 //! Row-level security:         ctxone-hub db row-security on|off|status
 //!
 //! Default sqlite path is `./target/ctxone.db` — that's the natural

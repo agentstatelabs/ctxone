@@ -1109,6 +1109,33 @@ impl Default for SessionRegistry {
     }
 }
 
+/// Create a SQLite Hub's `ctxone_sessions` table if it's missing, and add the
+/// columns a table made by an older Hub lacks.
+pub(crate) fn sqlite_sessions_table(conn: &SqliteConn) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS ctxone_sessions (
+            session_id             TEXT PRIMARY KEY,
+            tokens_sent            INTEGER NOT NULL DEFAULT 0,
+            tokens_saved           INTEGER NOT NULL DEFAULT 0,
+            llm_input_tokens       INTEGER NOT NULL DEFAULT 0,
+            llm_output_tokens      INTEGER NOT NULL DEFAULT 0,
+            llm_cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+            llm_cache_create_tokens INTEGER NOT NULL DEFAULT 0,
+            llm_call_count         INTEGER NOT NULL DEFAULT 0,
+            last_model             TEXT,
+            last_provider          TEXT,
+            updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+        );",
+    )?;
+    // Migrate dbs created before extra_tokens existed. ALTER TABLE errors
+    // when the column is already there, which is the steady state — hence
+    // the discarded result rather than a warning on every startup.
+    let _ = conn.execute_batch("ALTER TABLE ctxone_sessions ADD COLUMN extra_tokens TEXT;");
+    // Per-model usage split (t-023). No-op once the column exists.
+    let _ = conn.execute_batch("ALTER TABLE ctxone_sessions ADD COLUMN by_model TEXT;");
+    Ok(())
+}
+
 impl SessionRegistry {
     pub fn new() -> Self {
         let cap = std::env::var("CTXONE_MAX_SESSIONS")
@@ -1384,30 +1411,10 @@ impl SessionRegistry {
                 return registry;
             }
         };
-        if let Err(e) = conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS ctxone_sessions (
-                session_id             TEXT PRIMARY KEY,
-                tokens_sent            INTEGER NOT NULL DEFAULT 0,
-                tokens_saved           INTEGER NOT NULL DEFAULT 0,
-                llm_input_tokens       INTEGER NOT NULL DEFAULT 0,
-                llm_output_tokens      INTEGER NOT NULL DEFAULT 0,
-                llm_cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
-                llm_cache_create_tokens INTEGER NOT NULL DEFAULT 0,
-                llm_call_count         INTEGER NOT NULL DEFAULT 0,
-                last_model             TEXT,
-                last_provider          TEXT,
-                updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
-            );",
-        ) {
+        if let Err(e) = sqlite_sessions_table(&conn) {
             tracing::warn!(error = %e, "session-db schema init failed");
             return registry;
         }
-        // Migrate dbs created before extra_tokens existed. ALTER TABLE errors
-        // when the column is already there, which is the steady state — hence
-        // the discarded result rather than a warning on every startup.
-        let _ = conn.execute_batch("ALTER TABLE ctxone_sessions ADD COLUMN extra_tokens TEXT;");
-        // Per-model usage split (t-023). No-op once the column exists.
-        let _ = conn.execute_batch("ALTER TABLE ctxone_sessions ADD COLUMN by_model TEXT;");
         let mut stmt = match conn.prepare(
             "SELECT session_id, tokens_sent, tokens_saved,
                     llm_input_tokens, llm_output_tokens, llm_cache_read_tokens,
@@ -1500,24 +1507,7 @@ impl SessionRegistry {
             }
         };
         // Ensure table exists (hub may flush before a clean load path ran).
-        let _ = conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS ctxone_sessions (
-                session_id             TEXT PRIMARY KEY,
-                tokens_sent            INTEGER NOT NULL DEFAULT 0,
-                tokens_saved           INTEGER NOT NULL DEFAULT 0,
-                llm_input_tokens       INTEGER NOT NULL DEFAULT 0,
-                llm_output_tokens      INTEGER NOT NULL DEFAULT 0,
-                llm_cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
-                llm_cache_create_tokens INTEGER NOT NULL DEFAULT 0,
-                llm_call_count         INTEGER NOT NULL DEFAULT 0,
-                last_model             TEXT,
-                last_provider          TEXT,
-                updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
-            );",
-        );
-        // See the load path: no-op once the column exists.
-        let _ = conn.execute_batch("ALTER TABLE ctxone_sessions ADD COLUMN extra_tokens TEXT;");
-        let _ = conn.execute_batch("ALTER TABLE ctxone_sessions ADD COLUMN by_model TEXT;");
+        let _ = sqlite_sessions_table(&conn);
         let mut written = 0usize;
         for s in &snaps {
             let ok = conn.execute(

@@ -7,6 +7,15 @@ the project's release tags (`vMAJOR.MINOR.PATCH`). Most releases go up by
 (sync between Hubs) and v1.4.0 (ASD judgment on the Hub) went up a minor
 version.
 
+## [Unreleased]
+
+### Added
+- **Export and import a tenant on a multi-tenant Hub.** `ctxone-hub tenant export <name> --out <file>` writes all of a tenant's data, enabled or disabled, to one new file: its memory and its ASD judgment store, as AgentStateGraph bundles of every ref in every namespace with its history, taints, reminders and sealed epochs, and its projects, their local paths and its session statistics. `ctxone-hub tenant import <name> --in <file>` loads it into a tenant whose stores are empty, and `ctxone-hub tenant import --in <file> --path <db>` into a new SQLite db for a single-tenant Hub.
+  - **Works as the Hub's own role,** with row-level security on: each store is read and written on a connection set to its tenant.
+  - **Never replaces a file.** The export is written beside its name and linked into place once it's whole, readable by its owner only. It prints counts, never data or tokens.
+  - **A damaged file changes nothing:** import verifies every commit and object first, and refuses a tenant that already has data.
+  - **Live MCP sessions stay behind;** clients start new ones.
+
 ## [v1.4.4] — 2026-12-01
 
 Built on AgentStateGraph 1.9.0, so a sync pull or a merge on a long history reads only the commits since the branches split: under 20 ms rather than 15 s on Postgres at 100,000 commits. The schema upgrade on first start only adds, so a Hub on v1.4.3 keeps working on an upgraded database. From v1.4.2 or earlier it is still the one-way upgrade that v1.4.3 describes: upgrade every Hub that shares a database at once, and back up first.

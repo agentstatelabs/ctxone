@@ -39,4 +39,5 @@ pub mod sync_service;
 pub mod tenant;
 pub mod tenant_admin;
 pub mod tenant_cache;
+pub mod tenant_export;
 pub mod turns;
