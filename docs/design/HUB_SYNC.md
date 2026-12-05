@@ -242,7 +242,8 @@ each repo's namespace; its index is on a local-only ref (Plan W). With
 
 - The store opens on a tenant's first ASD sync request, so a Hub nobody syncs
   ASD with keeps no ASD file or rows.
-- `ctxone-hub tenant purge` deletes the tenant's ASD store with its data.
+- `ctxone-hub tenant purge` deletes the tenant's ASD store with its data, and
+  `ctxone-hub tenant export` and `import` carry it with its data.
 - `asd remote add` names the Hub; `asd push` and `asd pull` move a repo's
   `judgment` ref. AgentStateGraph refuses ASD's local-only index ref, as it
   refuses CTXone's turns.

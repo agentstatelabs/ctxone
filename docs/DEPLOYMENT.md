@@ -398,6 +398,9 @@ Set `CTXONE_TENANTS_FILE` instead of passing `--tenants-file` every time.
 | `rotate <name>` | Replace the tenant's tokens with a new one, printed once. The old ones are refused within a second |
 | `disable <name>` | Refuse the tenant's tokens. Its data stays, and the hub closes the tenant within a minute |
 | `enable <name>` | Accept a disabled tenant's tokens again |
+| `export <name> --out <file>` | Write all of the tenant's data, enabled or disabled, to a new file ([Export and import a tenant](#export-and-import-a-tenant)) |
+| `import <name> --in <file>` | Load an export into a tenant whose stores are empty |
+| `import --in <file> --path <db>` | Load an export into a new single-tenant SQLite db |
 | `purge <name>` | Delete a disabled tenant's data from the database (`--database-url`, or `DATABASE_URL`), then its lines in the file. Asks for the tenant's name unless given `--yes`, and waits about a minute first, so every hub has closed the tenant. Can't be undone |
 
 - **The hub re-reads the file every second,** so none of these needs a restart.
@@ -625,14 +628,63 @@ A multi-tenant hub's own machine isn't any tenant's, so what acts on it is off:
 Their routes answer 404 ([HTTP_API.md](HTTP_API.md#multi-tenant-mode)), and Lens
 leaves those views out. A single-tenant hub keeps all of them.
 
+### Export and import a tenant
+
+With `CTXONE_TENANTS_FILE` and `DATABASE_URL` set as for the hub:
+
+```bash
+ctxone-hub tenant export alice --out alice.ctxone-export
+ctxone-hub tenant add alice-copy
+ctxone-hub tenant import alice-copy --in alice.ctxone-export
+ctxone-hub tenant import --in alice.ctxone-export --path ~/.ctxone/alice.db
+```
+
+`export` writes everything the tenant keeps to one new file: its memory and its
+ASD judgment store, every ref of every namespace with the history behind it,
+its taints, reminders and sealed epochs, its registered projects with their
+local paths, and its session statistics. `import` loads that file into another
+tenant, on this hub's database or another's, or into a new SQLite db that a
+single-tenant hub serves with `ctxone-hub --path`.
+
+- **Both take the hub's database** (`--database-url`, or `DATABASE_URL`) and
+  its tenants file, which must list the tenant, enabled or disabled, so a
+  mistyped name is refused. The hub's own role will do, with row-level
+  security on: each store is read and written as its tenant, so an export
+  holds that tenant's rows and no one else's. An import into `--path` needs
+  neither.
+- **For a copy nothing writes to while it's taken,** `disable` the tenant and
+  wait a minute, until every hub has closed it; a tenant in use may change
+  between one store and the next. Export before a `purge` to keep what it
+  deletes.
+- **The file is new, and private.** Export refuses a path that exists, writes a
+  temporary file beside it, and gives it the name only once it's whole. It's
+  readable by its owner only (`0600`), and holds the tenant's data unencrypted:
+  keep it as you'd keep a database backup. Export prints counts on stderr,
+  never the data or a token.
+- **Import needs an empty tenant:** one just added, whose token no client has
+  used yet, so no hub has opened it. A tenant with data is refused and left as
+  it was. A hub that gets a request for the tenant during the import waits for
+  it, up to 30 seconds, before it answers 503.
+- **Import checks the whole file first,** every commit and object against its
+  hash, so a damaged file changes nothing. Into `--path`, it refuses a db that
+  exists, and removes what it made if it fails.
+- **Live MCP sessions don't move:** clients start new ones.
+
+The file is a line `ctxone-tenant-export 1`, then four sections, each a line
+`section <name> <length in bytes>` and its bytes: `manifest` (JSON: the tenant,
+when, and the ctxone-hub version), `data` and `asd` (AgentStateGraph bundles of
+the two stores), and `hub` (JSON: projects and session statistics), then `end`.
+
 ### Running it
 
 - **Backups:** a Postgres backup (`pg_dump`, or your provider's snapshots)
-  holds every tenant, their ASD judgment stores (`<tenant>.asd`) included. There's no export of one tenant yet. With row-level
-  security on, run `pg_dump` as a role that skips it
+  holds every tenant, their ASD judgment stores (`<tenant>.asd`) included; for
+  one tenant, `ctxone-hub tenant export` ([above](#export-and-import-a-tenant)).
+  With row-level security on, run `pg_dump` as a role that skips it
   ([Row-level security](#row-level-security)).
 - **A lost or leaked token:** `ctxone-hub tenant rotate <name>`.
-- **Someone leaves:** `disable` them, and `purge` once their data can go.
+- **Someone leaves:** `disable` them, `export` them if they want their data or
+  you want a copy, and `purge` once their data can go.
 - **Upgrades:** stop the hub, which saves every open tenant's statistics, and
   start the new one. Each tenant's schema is brought up to date on its first
   request after that, and MCP clients carry on with their sessions.

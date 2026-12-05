@@ -1,7 +1,8 @@
 //! `ctxone-hub tenant` (ctx-multi-tenant-hub t-006): the commands that edit a
-//! tenants file, the binary running them, and purge deleting a disabled
-//! tenant's rows from Postgres, its ASD judgment store's included, and nothing
-//! else.
+//! tenants file, the binary running them, purge deleting a disabled tenant's
+//! rows from Postgres, its ASD judgment store's included, and nothing else,
+//! and export and import carrying a tenant's data to another tenant or to a
+//! SQLite store.
 //!
 //! The Postgres tests are skipped unless `TEST_DATABASE_URL` is set;
 //! `CTXONE_REQUIRE_POSTGRES` turns the skip into a failure (CI sets both).
@@ -10,13 +11,15 @@
 #[path = "support/row_security.rs"]
 mod row_security;
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use agentstategraph_storage::PostgresStorage;
+use agentstategraph_core::ObjectId;
 use agentstategraph_storage::tokio_postgres;
+use agentstategraph_storage::{PostgresStorage, SqliteStorage};
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
@@ -29,6 +32,7 @@ use ctxone_hub::http;
 use ctxone_hub::tenant::{Tenant, TenantsFile};
 use ctxone_hub::tenant_admin::{Console, TENANT_TABLES, purge_rows, run};
 use ctxone_hub::tenant_cache::{PostgresTenants, ROOT_TENANT, TenantCache};
+use ctxone_hub::tenant_export::{HubRows, read_pg_rows, read_sqlite_rows, store_refs};
 
 /// What a `ctxone-hub tenant` command printed, and its exit code.
 #[derive(Debug)]
@@ -708,4 +712,391 @@ async fn purge_refuses_a_database_with_a_tenant_table_it_does_not_know() {
     assert!(err.contains("doesn't know: commits"), "{err}");
     assert!(err.contains("nothing was deleted"), "{err}");
     assert_eq!(rows(&db, &tables, &alice).await, before);
+}
+
+// -- Export and import --
+
+#[test]
+fn export_and_import_refuse_before_reaching_the_database() {
+    let (dir, _path, file) = tenants_file();
+    add(&file, "alice");
+    // Never reached: each refusal comes first.
+    let db = "postgres://nobody@unused.invalid/none";
+    let taken = dir.path().join("taken");
+    std::fs::write(&taken, "mine").unwrap();
+    let taken = taken.to_str().unwrap();
+    let new = dir.path().join("new");
+    let new = new.to_str().unwrap();
+    let not_export = dir.path().join("notes.txt");
+    std::fs::write(&not_export, "just some notes\n").unwrap();
+    let not_export = not_export.to_str().unwrap();
+    let missing_file = format!("{file}-typo");
+
+    for (args, says) in [
+        (
+            vec!["export", "bob", "--out", new, "--tenants-file", &file],
+            "has no tenant bob",
+        ),
+        (
+            vec!["export", "alice", "--out", taken, "--tenants-file", &file],
+            "export never replaces a file",
+        ),
+        (
+            vec![
+                "export",
+                "alice",
+                "--out",
+                new,
+                "--tenants-file",
+                &missing_file,
+            ],
+            "there's no tenants file at",
+        ),
+        (
+            vec!["import", "bob", "--in", not_export, "--tenants-file", &file],
+            "has no tenant bob",
+        ),
+        (
+            vec!["import", "alice", "--in", new, "--tenants-file", &file],
+            "can't read",
+        ),
+        (
+            vec![
+                "import",
+                "alice",
+                "--in",
+                not_export,
+                "--tenants-file",
+                &file,
+            ],
+            "isn't a CTXone tenant export",
+        ),
+        (
+            vec!["import", "--in", not_export, "--path", new],
+            "isn't a CTXone tenant export",
+        ),
+    ] {
+        let mut args = args;
+        args.extend(["--database-url", db]);
+        let r = tenant_cmd(&args);
+        assert_eq!(r.code, 1, "{args:?}: {r:?}");
+        assert!(r.err.contains(says), "{args:?}: {r:?}");
+    }
+    for args in [
+        vec!["export", "alice", "--tenants-file", &file],
+        vec!["import", "alice", "--tenants-file", &file],
+        vec!["import", "alice", "--in", taken, "--path", new],
+        vec!["import", "--path", new],
+        vec!["export", "alice", "--in", taken, "--tenants-file", &file],
+        vec!["import", "alice", "--out", taken, "--tenants-file", &file],
+        vec!["purge", "alice", "--path", new, "--tenants-file", &file],
+    ] {
+        let r = tenant_cmd(&args);
+        assert_eq!(r.code, 64, "{args:?}: {r:?}");
+        assert!(r.err.contains("Usage:"), "{args:?}: {r:?}");
+    }
+    assert_eq!(std::fs::read_to_string(taken).unwrap(), "mine");
+    assert!(!Path::new(new).exists());
+    assert!(!Path::new(&missing_file).exists());
+}
+
+/// Run `ctxone-hub tenant <args>` on a thread of its own: the commands that
+/// reach the database block, which a test's runtime can't.
+fn tenant_cmd_blocking(args: &[&str]) -> Ran {
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    std::thread::spawn(move || {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        tenant_cmd(&args)
+    })
+    .join()
+    .unwrap()
+}
+
+/// Every ref of AgentStateGraph tenant `id`'s store on `url`, with its target.
+async fn refs(url: &str, id: &str) -> BTreeMap<String, ObjectId> {
+    let (url, id) = (url.to_owned(), id.to_owned());
+    tokio::task::spawn_blocking(move || {
+        let root = PostgresStorage::connect_tenant_blocking(&url, ROOT_TENANT, 1).unwrap();
+        store_refs(&root.for_tenant(&id).unwrap()).unwrap()
+    })
+    .await
+    .unwrap()
+}
+
+/// `tenant`'s rows of the Hub's tables on `url`.
+async fn hub_rows(url: &str, tenant: &str) -> HubRows {
+    let (url, tenant) = (url.to_owned(), Tenant::new(tenant).unwrap());
+    tokio::task::spawn_blocking(move || {
+        let root = PostgresStorage::connect_tenant_blocking(&url, ROOT_TENANT, 1).unwrap();
+        read_pg_rows(&root.tenant_pool(), &tenant).unwrap()
+    })
+    .await
+    .unwrap()
+}
+
+/// What a tenant's token reads back through the Hub: its recall and plans.
+async fn reads(hub: &PgHub, token: &str) -> String {
+    let mut text = ok(
+        &hub.app,
+        token,
+        "GET",
+        "/api/memory/recall?topic=release",
+        Value::Null,
+    )
+    .await;
+    text.push_str(&ok(&hub.app, token, "GET", "/api/plans", Value::Null).await);
+    text
+}
+
+/// Export `tenant` with the Hub on `url`'s tenants file to a new file in
+/// `dir`, as `role_url`, and return the file.
+fn export_to(hub: &PgHub, tenant: &str, role_url: &str, dir: &Path) -> PathBuf {
+    let out = dir.join(format!("{tenant}.export"));
+    let r = tenant_cmd_blocking(&[
+        "export",
+        tenant,
+        "--out",
+        out.to_str().unwrap(),
+        "--tenants-file",
+        &hub.path,
+        "--database-url",
+        role_url,
+    ]);
+    assert_eq!(r.code, 0, "{r:?}");
+    assert!(r.out.is_empty(), "{r:?}");
+    assert!(
+        r.err.contains(&format!("Exported tenant {tenant}")),
+        "{r:?}"
+    );
+    assert!(r.err.contains("data store: "), "{r:?}");
+    // Counts, never a token or the tenant's data (every seed's facts are
+    // about a "release train").
+    assert!(
+        !r.err.contains("ctx_") && !r.err.contains("release"),
+        "{r:?}"
+    );
+    out
+}
+
+fn import_into(hub: &PgHub, tenant: &str, file: &Path, role_url: &str) -> Ran {
+    tenant_cmd_blocking(&[
+        "import",
+        tenant,
+        "--in",
+        file.to_str().unwrap(),
+        "--tenants-file",
+        &hub.path,
+        "--database-url",
+        role_url,
+    ])
+}
+
+/// A disabled tenant's export, taken before a purge, loads into a new tenant
+/// with every ref of both its stores where it was and its rows of the Hub's
+/// tables, and into a new SQLite store just the same. A tenant that isn't
+/// empty is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_tenant_round_trips_through_export_and_import() {
+    let Some(url) = url() else { return };
+    let hub = pg_hub(&url).await;
+    let (alice, bob, carol) = (fresh("exported"), fresh("imported"), fresh("other"));
+    let alice_token = add(&hub.path, &alice);
+    let bob_token = add(&hub.path, &bob);
+    let carol_token = add(&hub.path, &carol);
+    seed(&hub, &alice_token, "alpha").await;
+    seed(&hub, &carol_token, "charlie").await;
+    seed_asd(&hub, &alice).await;
+    let data = hub.data.clone();
+    tokio::task::spawn_blocking(move || data.flush_all())
+        .await
+        .unwrap();
+    // Before a purge: disabled, and closed by the Hub.
+    assert_eq!(
+        tenant_cmd(&["disable", &alice, "--tenants-file", &hub.path]).code,
+        0
+    );
+    assert_eq!(
+        hub.data.close_refused(&hub.file),
+        [Tenant::new(&alice).unwrap()]
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = export_to(&hub, &alice, &url, dir.path());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let r = import_into(&hub, &bob, &file, &url);
+    assert_eq!(r.code, 0, "{r:?}");
+    assert!(
+        r.err
+            .contains(&format!("Imported tenant {alice}'s export of ")),
+        "{r:?}"
+    );
+    assert!(r.out.is_empty(), "{r:?}");
+    assert!(
+        !r.err.contains("ctx_") && !r.err.contains("release"),
+        "{r:?}"
+    );
+
+    let (alice_asd, bob_asd) = (
+        ctxone_hub::asd_sync::tenant_id(&alice),
+        ctxone_hub::asd_sync::tenant_id(&bob),
+    );
+    let alice_refs = refs(&url, &alice).await;
+    let alice_asd_refs = refs(&url, &alice_asd).await;
+    assert!(
+        alice_refs.keys().any(|r| r.starts_with("app/")),
+        "{alice_refs:?}"
+    );
+    assert!(
+        alice_asd_refs.contains_key("app-1a2b3c4d/judgment"),
+        "{alice_asd_refs:?}"
+    );
+    assert_eq!(refs(&url, &bob).await, alice_refs);
+    assert_eq!(refs(&url, &bob_asd).await, alice_asd_refs);
+    let rows = hub_rows(&url, &alice).await;
+    assert!(
+        !rows.projects.is_empty() && !rows.projects[0].local_paths.is_empty(),
+        "{rows:?}"
+    );
+    assert!(!rows.sessions.is_empty(), "{rows:?}");
+    assert_eq!(hub_rows(&url, &bob).await, rows);
+
+    // Bob's token reads alice's memory and plans, and nothing of carol's.
+    let read = reads(&hub, &bob_token).await;
+    assert!(read.contains("alpha pins the release train"), "{read}");
+    assert!(read.contains("shipped"), "{read}");
+    assert!(!read.contains("charlie"), "{read}");
+
+    // Into a tenant that isn't empty, nothing is imported.
+    for tenant in [&bob, &carol] {
+        let before = refs(&url, tenant).await;
+        let r = import_into(&hub, tenant, &file, &url);
+        assert_eq!(r.code, 1, "{r:?}");
+        assert!(r.err.contains("isn't empty"), "{r:?}");
+        assert!(r.err.contains("Nothing was imported"), "{r:?}");
+        assert_eq!(refs(&url, tenant).await, before);
+    }
+
+    // And into a new SQLite store, for a single-tenant Hub.
+    let db = dir.path().join("ctxone.db");
+    let r = tenant_cmd_blocking(&[
+        "import",
+        "--in",
+        file.to_str().unwrap(),
+        "--path",
+        db.to_str().unwrap(),
+    ]);
+    assert_eq!(r.code, 0, "{r:?}");
+    assert!(r.err.contains("ctxone-hub --path"), "{r:?}");
+    let sqlite_refs = |path: PathBuf| {
+        tokio::task::spawn_blocking(move || store_refs(&SqliteStorage::open(path).unwrap()))
+    };
+    assert_eq!(sqlite_refs(db.clone()).await.unwrap().unwrap(), alice_refs);
+    assert_eq!(
+        sqlite_refs(ctxone_hub::asd_sync::sqlite_path(&db))
+            .await
+            .unwrap()
+            .unwrap(),
+        alice_asd_refs
+    );
+    assert_eq!(read_sqlite_rows(&db).unwrap(), rows);
+
+    // A single-tenant Hub on it, started as `ctxone-hub --path` starts one,
+    // serves alice's memory, plans and projects.
+    let storage = SqliteStorage::open(&db).unwrap();
+    let repo = Arc::new(agentstategraph::Repository::new(Box::new(storage)));
+    repo.init().unwrap();
+    ctxone_hub::migrations::migrate_asg(&repo).unwrap();
+    ctxone_hub::migrations::run_migrations(&repo).unwrap();
+    let path = db.to_str().unwrap().to_owned();
+    let sessions = Arc::new(ctxone_hub::memory_tools::SessionRegistry::load_from_db(
+        &path,
+    ));
+    let single = http::router_with_db_path(
+        repo,
+        sessions,
+        http::HubConfig::default(),
+        Some(path),
+        false,
+    );
+    for (uri, says) in [
+        (
+            "/api/memory/recall?topic=release",
+            "alpha pins the release train",
+        ),
+        ("/api/plans", "shipped"),
+        ("/api/projects", "/work/app"),
+    ] {
+        let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        let (status, text) = call(&single, req).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {text}");
+        assert!(text.contains(says), "{uri}: {text}");
+    }
+}
+
+/// With row-level security on, the Hub's own role, which owns nothing and
+/// doesn't skip it, exports a tenant and imports it into another: each store
+/// is read and written on a connection that works for it, so an export holds
+/// that tenant's rows and nothing of another's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn with_row_security_on_the_hubs_own_role_exports_and_imports() {
+    let Some(url) = url() else { return };
+    let schema = row_security::Schema::new(&url, "export").await;
+    let app_url = schema.app_url.clone();
+    tokio::task::spawn_blocking(move || row_security::switch_on(&app_url))
+        .await
+        .unwrap();
+    let hub = pg_hub(&schema.app_url).await;
+    let serving = schema.non_owner_url().await;
+    let (alice, bob, carol) = (fresh("exported"), fresh("imported"), fresh("other"));
+    let alice_token = add(&hub.path, &alice);
+    let bob_token = add(&hub.path, &bob);
+    let carol_token = add(&hub.path, &carol);
+    seed(&hub, &alice_token, "alpha").await;
+    seed(&hub, &carol_token, "charlie").await;
+    seed_asd(&hub, &alice).await;
+    seed_asd(&hub, &carol).await;
+    let data = hub.data.clone();
+    tokio::task::spawn_blocking(move || data.flush_all())
+        .await
+        .unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = export_to(&hub, &alice, &serving, dir.path());
+    let r = import_into(&hub, &bob, &file, &serving);
+    assert_eq!(r.code, 0, "{r:?}");
+
+    // Counted as a role that sees every tenant's rows.
+    let admin = &schema.admin_url;
+    let alice_asd = ctxone_hub::asd_sync::tenant_id(&alice);
+    let alice_refs = refs(admin, &alice).await;
+    let alice_asd_refs = refs(admin, &alice_asd).await;
+    let bob_refs = refs(admin, &bob).await;
+    assert_eq!(bob_refs, alice_refs);
+    assert_eq!(
+        refs(admin, &ctxone_hub::asd_sync::tenant_id(&bob)).await,
+        alice_asd_refs
+    );
+    assert_eq!(hub_rows(admin, &bob).await, hub_rows(admin, &alice).await);
+    let carol_targets: Vec<ObjectId> = refs(admin, &carol)
+        .await
+        .into_values()
+        .chain(
+            refs(admin, &ctxone_hub::asd_sync::tenant_id(&carol))
+                .await
+                .into_values(),
+        )
+        .collect();
+    assert!(
+        bob_refs.values().all(|t| !carol_targets.contains(t)),
+        "bob has carol's commits"
+    );
+    let read = reads(&hub, &bob_token).await;
+    assert!(read.contains("alpha pins the release train"), "{read}");
+    assert!(!read.contains("charlie"), "{read}");
+    schema.drop().await;
 }

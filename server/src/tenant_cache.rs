@@ -19,7 +19,9 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use agentstategraph::Repository;
-use agentstategraph_storage::{MemoryStorage, PostgresStorage, RowSecurity, StorageError};
+use agentstategraph_storage::{
+    MemoryStorage, PostgresStorage, RowSecurity, StorageError, TenantPool,
+};
 use axum::http::{Extensions, StatusCode};
 use tracing::{info, warn};
 
@@ -467,32 +469,39 @@ impl PostgresTenants {
     /// Wait until no other Hub is opening `tenant`, and keep it that way
     /// while the guard lives.
     fn lock(&self, tenant: &Tenant) -> Result<OpenLock, String> {
-        let pool = self.root.tenant_pool();
-        let name = tenant.as_str().to_owned();
-        PostgresStorage::run(async move {
-            let pooled = pool.get().await.map_err(|e| e.to_string())?.into_inner();
-            // Taken out of the pool, which frees its place there for the
-            // migrations. Dropping the guard closes the connection, and
-            // closing it releases the lock however the open ended.
-            let client = deadpool_postgres::Object::take(pooled);
-            client
-                .batch_execute(&format!("SET lock_timeout = '{OPEN_LOCK_TIMEOUT}'"))
-                .await
-                .map_err(|e| pg_error(&e))?;
-            client
-                .execute(
-                    "SELECT pg_advisory_lock($1, hashtext($2))",
-                    &[&OPEN_LOCK_CLASS, &name],
-                )
-                .await
-                .map_err(|e| pg_error(&e))?;
-            Ok(OpenLock(client))
-        })
+        hold_open_lock(&self.root.tenant_pool(), tenant)
     }
 }
 
-/// A tenant held for opening: see [`PostgresTenants::lock`].
-struct OpenLock(#[allow(dead_code)] deadpool_postgres::ClientWrapper);
+/// Wait until no Hub is opening `tenant`, on a connection of `pool`'s, and
+/// keep any from opening it while the guard lives: what a Hub holds while it
+/// opens a tenant, and `ctxone-hub tenant import` while it loads one.
+pub(crate) fn hold_open_lock(pool: &TenantPool, tenant: &Tenant) -> Result<OpenLock, String> {
+    let pool = pool.clone();
+    let name = tenant.as_str().to_owned();
+    PostgresStorage::run(async move {
+        let pooled = pool.get().await.map_err(|e| e.to_string())?.into_inner();
+        // Taken out of the pool, which frees its place there for the
+        // migrations. Dropping the guard closes the connection, and
+        // closing it releases the lock however the open ended.
+        let client = deadpool_postgres::Object::take(pooled);
+        client
+            .batch_execute(&format!("SET lock_timeout = '{OPEN_LOCK_TIMEOUT}'"))
+            .await
+            .map_err(|e| pg_error(&e))?;
+        client
+            .execute(
+                "SELECT pg_advisory_lock($1, hashtext($2))",
+                &[&OPEN_LOCK_CLASS, &name],
+            )
+            .await
+            .map_err(|e| pg_error(&e))?;
+        Ok(OpenLock(client))
+    })
+}
+
+/// A tenant held for opening: see [`hold_open_lock`].
+pub(crate) struct OpenLock(#[allow(dead_code)] deadpool_postgres::ClientWrapper);
 
 impl TenantOpener for PostgresTenants {
     fn open(&self, tenant: &Tenant) -> Result<OpenedTenant, String> {
