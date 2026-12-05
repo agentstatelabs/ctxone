@@ -7,6 +7,16 @@ the project's release tags (`vMAJOR.MINOR.PATCH`). Most releases go up by
 (sync between Hubs) and v1.4.0 (ASD judgment on the Hub) went up a minor
 version.
 
+## [Unreleased]
+
+### Changed
+- **The Hub's MCP server moves to rmcp 3 and oxtel 0.4** (rmcp 1.7 → 3.12, oxtel 0.2 → 0.4.2). Its tools, their results and its spans are otherwise unchanged over stdio and HTTP, and one tenant's token still reaches only that tenant's store. The libraries change four things a client can see:
+  - **Arguments that don't fit a tool's schema,** such as a missing required field, get an `isError` result with the same text, `failed to deserialize parameters: …`, rather than JSON-RPC error `-32602`. This is what MCP 2025-11-25 asks for, so the model reads the message and can retry. An unknown tool is still `-32602`. The request's span records `error.type=tool_error`.
+  - **Each tool's `inputSchema` loses its top-level `title`,** the Rust type name such as `RecallParams`, and `remind_me`'s loses its top-level `description`; the tool's own description says the same. rmcp 3 strips both.
+  - **`serverInfo.version` is rmcp's own version,** now 3.12.1 (was 1.7.0).
+  - **An MCP request's span starts a trace of its own** when the client sends no trace context. Before, every request of a session joined one long trace under rmcp's session span. Over HTTP, rmcp's `client initialized` event moves from the `notifications/initialized` span to that session span.
+- **The one oxtel 0.3 crate left is oxtel-sql 0.3.1,** which AgentStateGraph 1.9.0 brings. It uses only the `tracing` and `metrics` facades, so no oxtel crate is built twice. It moves to 0.4 once CTXone is on an AgentStateGraph release built on oxtel 0.4.
+
 ## [v1.4.4] — 2026-12-01
 
 Built on AgentStateGraph 1.9.0, so a sync pull or a merge on a long history reads only the commits since the branches split: under 20 ms rather than 15 s on Postgres at 100,000 commits. The schema upgrade on first start only adds, so a Hub on v1.4.3 keeps working on an upgraded database. From v1.4.2 or earlier it is still the one-way upgrade that v1.4.3 describes: upgrade every Hub that shares a database at once, and back up first.

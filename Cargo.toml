@@ -43,7 +43,7 @@ toml = "0.8"
 tiktoken-rs = "0.7"
 dirs = "5"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
-rmcp = { version = "1", features = ["server", "transport-io", "transport-streamable-http-server", "macros"] }
+rmcp = { version = "3.5", features = ["server", "transport-io", "transport-streamable-http-server", "macros"] }
 schemars = "1"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "serde", "js"] }
@@ -55,6 +55,6 @@ governor = "0.10"
 tracing = "0.1"
 # Logs, traces and metrics. OTLP export is the server crate's opt-in `otlp`
 # feature, so a default build sends nothing anywhere.
-oxtel = { version = "0.2", default-features = false, features = ["log", "config"] }
-oxtel-tower = { version = "0.2", features = ["axum"] }
-oxtel-rmcp = "0.2"
+oxtel = { version = "0.4.2", default-features = false, features = ["log", "config"] }
+oxtel-tower = { version = "0.4", features = ["axum"] }
+oxtel-rmcp = "0.4.2"

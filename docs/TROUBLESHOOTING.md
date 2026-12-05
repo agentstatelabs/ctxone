@@ -399,8 +399,9 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 ctxone-hub --http
 ```
 
 HTTP requests and MCP tool calls, over HTTP and stdio, get spans named by
-the OpenTelemetry conventions (`GET /api/health`, `tools/call recall`), and
-continue the caller's trace when it sends one. Tool arguments and results
+the OpenTelemetry conventions (`GET /api/health`, `tools/call recall`).
+They continue the caller's trace when it sends one, and otherwise start a
+trace of their own. Tool arguments and results
 are never recorded. If sending fails, a warning says where and why.
 
 In HTTP mode, every `recall` call emits an `info`-level line with the
