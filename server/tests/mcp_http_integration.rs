@@ -210,6 +210,32 @@ async fn sealed_epochs(repo: &Repository, count: usize) -> Vec<(String, Option<S
     }
 }
 
+/// The control ref's plan-epoch commits (description, agent, device), newest
+/// first, once there are `count` of them. AgentStateGraph writes an epoch's
+/// row before the control-ref commit that records it, so an epoch can show
+/// as sealed in [`sealed_epochs`] a moment before its seal commit lands: wait
+/// for the commits themselves.
+async fn control_epoch_commits(
+    repo: &Repository,
+    count: usize,
+) -> Vec<(String, String, Option<String>)> {
+    use agentstategraph::control::CONTROL_REF;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let commits: Vec<_> = repo
+            .log(CONTROL_REF, 20)
+            .expect("log the control ref")
+            .into_iter()
+            .filter(|c| c.intent.description.starts_with("epoch plan:"))
+            .map(|c| (c.intent.description, c.agent_id, c.device))
+            .collect();
+        if commits.len() >= count || Instant::now() > deadline {
+            return commits;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 #[tokio::test]
 async fn mcp_tools_report_the_workspace_the_url_names() {
     let app = mcp_router();
@@ -409,14 +435,7 @@ async fn mcp_reminders_and_plan_seals_carry_the_caller() {
         let answer = tool(&app, &uri, &session, tool_name, arguments).await;
         assert!(answer.get("error").is_none(), "{tool_name}: {answer}");
     }
-    sealed_epochs(&repo, 1).await;
-    let epoch_commits: Vec<_> = repo
-        .log(CONTROL_REF, 20)
-        .unwrap()
-        .into_iter()
-        .filter(|c| c.intent.description.starts_with("epoch plan:"))
-        .map(|c| (c.intent.description, c.agent_id, c.device))
-        .collect();
+    let epoch_commits = control_epoch_commits(&repo, 2).await;
     assert_eq!(epoch_commits.len(), 2, "create and seal: {epoch_commits:?}");
     for (what, agent, device) in epoch_commits {
         assert_eq!((agent, device), codex.clone(), "{what}");
