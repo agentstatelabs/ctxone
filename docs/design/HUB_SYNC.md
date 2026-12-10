@@ -1,7 +1,7 @@
 # Design: Hub Sync — your memory on every machine, shared with your team
 
-**Status:** built for your own account (updated 2026-12-01), on
-AgentStateGraph 1.9.0. Each machine's Hub pushes to and pulls from a Hub that
+**Status:** built for your own account (updated 2026-12-09), on
+AgentStateGraph 1.11.0. Each machine's Hub pushes to and pulls from a Hub that
 serves sync ([CONNECT_A_HUB.md](../CONNECT_A_HUB.md#sync-your-own-hub-with-a-remote-one)),
 and commits carry the device they came from (t-016).
 Still to come: sharing a workspace with
@@ -350,7 +350,7 @@ shared by every workspace in a store, as
 | t-008, t-009 | Plan G t-001 (control ref) and Plan F t-005 (namespace scoping) |
 | t-015 | Plan G t-004 and t-006, with the sync server as an embeddable service |
 | t-016 | Plan F's per-call context (or a task-store hook) carrying a device id |
-| All of the above | An AgentStateGraph release containing them: 1.5.1 brought Plan G, 1.5.3 joining unrelated histories, seals over history a store never received, and local epochs, 1.6.0 the per-call context, 1.7.0 taints, epochs and reminders that take it, 1.8.0 per-caller handles that keep reads in their namespace, and 1.9.0 taints and reminders in a namespace. CTXone is on 1.9.0. |
+| All of the above | An AgentStateGraph release containing them: 1.5.1 brought Plan G, 1.5.3 joining unrelated histories, seals over history a store never received, and local epochs, 1.6.0 the per-call context, 1.7.0 taints, epochs and reminders that take it, 1.8.0 per-caller handles that keep reads in their namespace, and 1.9.0 taints and reminders in a namespace. CTXone is on 1.11.0. |
 
 ## Not in this design
 

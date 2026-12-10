@@ -10,9 +10,9 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agentstategraph"
-version = "1.9.0"
+version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67b4c1454fdf6d5dfbeae44433436b1a9343d0873df1fcbac520b5f095435c65"
+checksum = "ce93a8280e4d903aab089474fc1aad2c7a51ba9b5446057f3b22435807ce5845"
 dependencies = [
  "agentstategraph-core",
  "agentstategraph-reminders",
@@ -31,9 +31,9 @@ dependencies = [
 
 [[package]]
 name = "agentstategraph-core"
-version = "1.9.0"
+version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b84aa7f48d18ee424b219b540d07e125b41eb633ab536d4e7e666d384f47941"
+checksum = "ddb39569f4c93cc1f8773a1256a924db9a62178cc0e27652c70f4e1399ad4c31"
 dependencies = [
  "blake3",
  "chrono",
@@ -45,9 +45,9 @@ dependencies = [
 
 [[package]]
 name = "agentstategraph-migrate"
-version = "1.9.0"
+version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5daede56ad4b0d06277c5a96be4ce6bad62ebf063275fa6b2ba19a26617ae042"
+checksum = "85fde1f9352f3257ab7a560dcf5e3da0fc7be7d59d39b7a50c22499b88467682"
 dependencies = [
  "agentstategraph",
  "agentstategraph-core",
@@ -59,9 +59,9 @@ dependencies = [
 
 [[package]]
 name = "agentstategraph-reminders"
-version = "1.9.0"
+version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "99049ca51a1f88471a4c275c9caad22dfff7145dd0e81448970705dcad2da562"
+checksum = "e31eadb84ef681ea0e51d7bd57bbaa5c4f4a697ab445d32e3193b559021267d8"
 dependencies = [
  "agentstategraph-core",
  "chrono",
@@ -73,9 +73,9 @@ dependencies = [
 
 [[package]]
 name = "agentstategraph-storage"
-version = "1.9.0"
+version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96aedd2ad6ca6170fc48b6613739b8a102172fc07db2dc6830ad5b0cc672658e"
+checksum = "39ace01b39d77e28d4377056dfc563b79244330bf8f17630dc30f8ed162a0445"
 dependencies = [
  "agentstategraph-core",
  "agentstategraph-reminders",
@@ -97,9 +97,9 @@ dependencies = [
 
 [[package]]
 name = "agentstategraph-sync-http"
-version = "1.9.0"
+version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "03e7d12cb9538f10fa0b7e74224a40436c4635b8216614027514e66e3f00011a"
+checksum = "e4ea768065d52ec2c1ac30f094d1a140ebd38a56e402ca3cc69b2cc34986996a"
 dependencies = [
  "agentstategraph",
  "agentstategraph-core",
@@ -112,9 +112,9 @@ dependencies = [
 
 [[package]]
 name = "agentstategraph-taint"
-version = "1.9.0"
+version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b962d5c68118acdaff7b2e9012305f23dfb763bb55f378be45935e52c10ee07"
+checksum = "894c7bbd3da36d606c28780c6185a4912995ec70b6c5843d9c1a52c39286554c"
 dependencies = [
  "agentstategraph-core",
  "chrono",
@@ -126,9 +126,9 @@ dependencies = [
 
 [[package]]
 name = "agentstategraph-tasks"
-version = "1.9.0"
+version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98beba8b007dfd9d594b7a559627f18a61a7b68cce9b5c77e3b73812bdda931c"
+checksum = "2daf3970a556ec544a1c1baf842795b24b1d2e329dad163df735856781ef0b5a"
 dependencies = [
  "agentstategraph",
  "agentstategraph-core",
@@ -200,7 +200,7 @@ version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40c48f72fd53cd289104fc64099abca73db4166ad86ea0b4341abe65af83dadc"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -211,7 +211,7 @@ checksum = "291e6a250ff86cd4a820112fb8898808a366d8f9f58ce16d1f538353ad55747d"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "ctxone"
-version = "1.4.4"
+version = "1.5.0"
 dependencies = [
  "chrono",
  "clap",
@@ -618,7 +618,7 @@ dependencies = [
 
 [[package]]
 name = "ctxone-hub"
-version = "1.4.4"
+version = "1.5.0"
 dependencies = [
  "agentstategraph",
  "agentstategraph-core",
@@ -824,7 +824,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1838,9 +1838,9 @@ dependencies = [
 
 [[package]]
 name = "oxtel-sql"
-version = "0.3.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc3690cee450db843722a46d534262b73d1d2110e79ff25f3bf706410b778058"
+checksum = "8fabf3f28a3d901f87915e3e7f73e39ae604bf83457a2c460a380c6f77a718ec"
 dependencies = [
  "deadpool-postgres",
  "metrics",
@@ -2460,7 +2460,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2722,7 +2722,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "52d1cfed4120b4d927bf7c0f86d2087a4a7d6027c906d9f9d525a80573b9be51"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -2825,10 +2825,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.2",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3584,7 +3584,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
