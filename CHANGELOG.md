@@ -4,19 +4,12 @@ All notable changes to CTXone are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 the project's release tags (`vMAJOR.MINOR.PATCH`). Most releases go up by
 0.0.1; v1.1.0 (a multi-tenant Hub), v1.2.0 (the personal namespace), v1.3.0
-(sync between Hubs) and v1.4.0 (ASD judgment on the Hub) went up a minor
-version.
+(sync between Hubs), v1.4.0 (ASD judgment on the Hub) and v1.5.0 (tenant
+export and import, rmcp 3) went up a minor version.
 
-## [Unreleased]
+## [v1.5.0] — 2026-12-09
 
-### Changed
-- **The Hub's MCP server moves to rmcp 3 and oxtel 0.4** (rmcp 1.7 → 3.12, oxtel 0.2 → 0.4.2). Its tools, their results and its spans are otherwise unchanged over stdio and HTTP, and one tenant's token still reaches only that tenant's store. The libraries change four things a client can see:
-  - **Arguments that don't fit a tool's schema,** such as a missing required field, get an `isError` result with the same text, `failed to deserialize parameters: …`, rather than JSON-RPC error `-32602`. This is what MCP 2025-11-25 asks for, so the model reads the message and can retry. An unknown tool is still `-32602`. The request's span records `error.type=tool_error`.
-  - **Each tool's `inputSchema` loses its top-level `title`,** the Rust type name such as `RecallParams`, and `remind_me`'s loses its top-level `description`; the tool's own description says the same. rmcp 3 strips both.
-  - **`serverInfo.version` is rmcp's own version,** now 3.12.1 (was 1.7.0).
-  - **An MCP request's span starts a trace of its own** when the client sends no trace context. Before, every request of a session joined one long trace under rmcp's session span. Over HTTP, rmcp's `client initialized` event moves from the `notifications/initialized` span to that session span.
-- **The one oxtel 0.3 crate left is oxtel-sql 0.3.1,** which AgentStateGraph 1.9.0 brings. It uses only the `tracing` and `metrics` facades, so no oxtel crate is built twice. It moves to 0.4 once CTXone is on an AgentStateGraph release built on oxtel 0.4.
-
+A multi-tenant Hub can export a tenant to one file and import it elsewhere, and the Hub's MCP server moves to rmcp 3 and oxtel 0.4. Upgrading from v1.4.4 changes nothing in the database. From v1.4.2 or earlier, the first start on Postgres is the one-way upgrade that v1.4.3 describes: upgrade every Hub that shares a database at once, and back up first.
 
 ### Added
 - **Export and import a tenant on a multi-tenant Hub.** `ctxone-hub tenant export <name> --out <file>` writes all of a tenant's data, enabled or disabled, to one new file: its memory and its ASD judgment store, as AgentStateGraph bundles of every ref in every namespace with its history, taints, reminders and sealed epochs, and its projects, their local paths and its session statistics. `ctxone-hub tenant import <name> --in <file>` loads it into a tenant whose stores are empty, and `ctxone-hub tenant import --in <file> --path <db>` into a new SQLite db for a single-tenant Hub.
@@ -24,6 +17,14 @@ version.
   - **Never replaces a file.** The export is written beside its name and linked into place once it's whole, readable by its owner only. It prints counts, never data or tokens.
   - **A damaged file changes nothing:** import verifies every commit and object first, and refuses a tenant that already has data.
   - **Live MCP sessions stay behind;** clients start new ones.
+
+### Changed
+- **The Hub's MCP server moves to rmcp 3 and oxtel 0.4** (rmcp 1.7 → 3.12, oxtel 0.2 → 0.4.2). Its tools, their results and its spans are otherwise unchanged over stdio and HTTP, and one tenant's token still reaches only that tenant's store. The libraries change four things a client can see:
+  - **Arguments that don't fit a tool's schema,** such as a missing required field, get an `isError` result with the same text, `failed to deserialize parameters: …`, rather than JSON-RPC error `-32602`. This is what MCP 2025-11-25 asks for, so the model reads the message and can retry. An unknown tool is still `-32602`. The request's span records `error.type=tool_error`.
+  - **Each tool's `inputSchema` loses its top-level `title`,** the Rust type name such as `RecallParams`, and `remind_me`'s loses its top-level `description`; the tool's own description says the same. rmcp 3 strips both.
+  - **`serverInfo.version` is rmcp's own version,** now 3.12.1 (was 1.7.0).
+  - **An MCP request's span starts a trace of its own** when the client sends no trace context. Before, every request of a session joined one long trace under rmcp's session span. Over HTTP, rmcp's `client initialized` event moves from the `notifications/initialized` span to that session span.
+- **Built on AgentStateGraph 1.11.0** (was 1.9.0), which is on oxtel 0.4 too, so no oxtel 0.3 crate is left. The Hub uses none of its new API, the checked handles of 1.10.0. There's no database upgrade: the schemas stay at Postgres 11 and SQLite 4, so a Hub on v1.4.4 can share the database.
 
 ## [v1.4.4] — 2026-12-01
 
