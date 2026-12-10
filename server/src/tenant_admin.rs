@@ -7,6 +7,9 @@
 //!   restart.
 //! - `purge` deletes a disabled tenant's rows from the database, then its lines
 //!   from the file.
+//! - `export` writes a tenant's data to a file, and `import` loads one into a
+//!   tenant whose stores are empty, or into a new single-tenant SQLite store
+//!   ([`crate::tenant_export`]).
 //!
 //! Edits keep the file's comments and other lines, hold `<file>.lock` so two
 //! commands can't interleave, and replace the file with one rename, so a Hub
@@ -542,16 +545,37 @@ Commands:
   rotate <name>    Replace a tenant's tokens with a new one and print it
   disable <name>   Refuse a tenant's tokens. Its data stays.
   enable <name>    Accept a disabled tenant's tokens again
+  export <name>    Write all of a tenant's data, enabled or disabled, to a new
+                   file (--out): its memory, its ASD judgment, its projects and
+                   its session statistics. Never replaces a file, and makes it
+                   readable by its owner only.
+  import <name>    Load an export (--in) into a tenant whose stores are empty,
+                   such as one just added
+  import --path <DB>
+                   Load an export (--in) into a new single-tenant SQLite store
+                   at DB, which `ctxone-hub --path DB` serves
   purge <name>     Delete all of a disabled tenant's data, then its tokens.
                    Asks first, and can't be undone.
 
 Options:
   --tenants-file <PATH>  The tenants file (env: CTXONE_TENANTS_FILE)
-  --database-url <URL>   purge: the Hub's Postgres database (env: DATABASE_URL)
+  --database-url <URL>   export, import and purge: the Hub's Postgres database
+                         (env: DATABASE_URL). The Hub's own role will do.
+  --out <FILE>           export: the file to write
+  --in <FILE>            import: the export to read
+  --path <DB>            import: a new SQLite store, instead of a tenant
   --yes                  purge: don't ask
 
 A Hub re-reads its tenants file every second, so changes need no restart.
 Tenant names are 1 to 63 of a-z, 0-9 and -.
+
+An export is one file: a line `ctxone-tenant-export 1`, then four sections,
+each a line `section <name> <length in bytes>` and that many bytes: manifest
+(JSON: the tenant, when, and the ctxone-hub version), data and asd
+(AgentStateGraph bundles of the tenant's data store and ASD judgment store,
+every ref in every namespace), and hub (JSON: the tenant's projects, their
+local paths, and its session statistics), then a line `end`. An import checks
+the whole file before it changes anything.
 ";
 
 /// Run `ctxone-hub tenant` from the binary: stdout, stderr, and a question on
@@ -612,6 +636,12 @@ struct Args {
     tenants_file: Option<String>,
     database_url: Option<String>,
     yes: bool,
+    /// export: the file to write.
+    out: Option<String>,
+    /// import: the export to read.
+    input: Option<String>,
+    /// import: a new SQLite store to load it into.
+    path: Option<String>,
 }
 
 fn parse_args(args: &[String]) -> Result<Option<Args>, Failure> {
@@ -622,6 +652,9 @@ fn parse_args(args: &[String]) -> Result<Option<Args>, Failure> {
         tenants_file: env("CTXONE_TENANTS_FILE"),
         database_url: env("DATABASE_URL"),
         yes: false,
+        out: None,
+        input: None,
+        path: None,
     };
     let mut positional = Vec::new();
     let mut rest = args.iter();
@@ -637,6 +670,9 @@ fn parse_args(args: &[String]) -> Result<Option<Args>, Failure> {
             "--tenants-file" => parsed.tenants_file = Some(value()?),
             "--database-url" => parsed.database_url = Some(value()?),
             "--yes" | "-y" => parsed.yes = true,
+            "--out" => parsed.out = Some(value()?),
+            "--in" => parsed.input = Some(value()?),
+            "--path" => parsed.path = Some(value()?),
             flag if flag.starts_with('-') => {
                 return Err(Failure::Usage(format!("unknown option {flag}")));
             }
@@ -666,10 +702,29 @@ fn run_command(
     };
     let named = matches!(
         args.command.as_str(),
-        "add" | "rotate" | "disable" | "enable" | "purge"
+        "add" | "rotate" | "disable" | "enable" | "purge" | "export" | "import"
     );
     if !named && args.command != "list" {
         return Err(Failure::Usage(format!("unknown command {}", args.command)));
+    }
+    for (flag, given, command) in [
+        ("--out", args.out.is_some(), "export"),
+        ("--in", args.input.is_some(), "import"),
+        ("--path", args.path.is_some(), "import"),
+    ] {
+        if given && args.command != command {
+            return Err(Failure::Usage(format!("{flag} is for {command}")));
+        }
+    }
+    // Into a single-tenant SQLite store: no tenant, so no tenants file.
+    if let Some(db) = &args.path {
+        if let Some(name) = &args.name {
+            return Err(Failure::Usage(format!(
+                "unexpected {name}: an import into --path loads a single-tenant store, \
+                 which has no tenant name"
+            )));
+        }
+        return import_sqlite(&args, Path::new(db), console);
     }
     let tenant = match (&args.name, named) {
         (Some(name), true) => Some(Tenant::new(name).map_err(|e| Failure::Usage(e.to_string()))?),
@@ -764,6 +819,8 @@ fn run_command(
             }
         }
         ("purge", Some(tenant)) => purge(&args, &tenant, &path, console, purge_wait)?,
+        ("export", Some(tenant)) => export(&args, &tenant, &path, console)?,
+        ("import", Some(tenant)) => import(&args, &tenant, &path, console)?,
         _ => unreachable!("commands are checked above"),
     }
     Ok(())
@@ -858,6 +915,106 @@ fn purge(
         plural(removed)
     );
     Ok(())
+}
+
+/// The Hub's database, connected as a Hub connects: as [`ROOT_TENANT`], whose
+/// storage serves no data. Each store is then reached on a connection that
+/// works for it, so the Hub's own role, with row-level security on, will do.
+fn connect(args: &Args, command: &str) -> Result<PostgresStorage, Failure> {
+    let Some(url) = args.database_url.as_deref() else {
+        return Err(Failure::Usage(format!(
+            "{command} needs the Hub's database: pass --database-url or set DATABASE_URL"
+        )));
+    };
+    // Two connections: import holds one, the tenant's open lock, throughout.
+    PostgresStorage::connect_tenant_blocking(url, ROOT_TENANT, 2)
+        .map_err(|e| Failure::Failed(format!("connect to the database: {e}")))
+}
+
+fn export(args: &Args, tenant: &Tenant, path: &Path, console: &mut Console) -> Result<(), Failure> {
+    let Some(out) = args.out.as_deref() else {
+        return Err(Failure::Usage(
+            "export needs --out <FILE>, the new file to write".into(),
+        ));
+    };
+    // Only a tenant the file lists, enabled or disabled, so a mistyped name
+    // isn't an export of nothing.
+    Roster::read(path)?.require(tenant).map_err(|why| {
+        format!("{why}. Export takes a tenant the Hub's tenants file lists, enabled or disabled")
+    })?;
+    let out = PathBuf::from(out);
+    // Before the database, which is the slow part.
+    crate::tenant_export::refuse_existing(&out)?;
+    let storage = connect(args, "export")?;
+    let exported = crate::tenant_export::export_postgres(&storage, tenant, &out)?;
+    say(
+        console,
+        format!(
+            "Exported tenant {tenant} to {} ({} bytes, readable by its owner only):\n{}",
+            out.display(),
+            exported.bytes,
+            exported.summary()
+        ),
+    );
+    Ok(())
+}
+
+fn import(args: &Args, tenant: &Tenant, path: &Path, console: &mut Console) -> Result<(), Failure> {
+    let input = import_input(args)?;
+    Roster::read(path)?.require(tenant).map_err(|why| {
+        format!(
+            "{why}. Import loads into a tenant the Hub's tenants file lists: \
+             `ctxone-hub tenant add {tenant}` first"
+        )
+    })?;
+    // The whole file, before anything changes.
+    let checked = crate::tenant_export::check(input)?;
+    let storage = connect(args, "import")?;
+    let imported = crate::tenant_export::import_postgres(&storage, tenant, input, &checked)?;
+    say(
+        console,
+        format!(
+            "Imported tenant {}'s export of {} into tenant {tenant}:\n{}\n\
+             A Hub opens the tenant on its next request.",
+            checked.manifest.tenant,
+            checked.manifest.exported_at,
+            imported.summary()
+        ),
+    );
+    Ok(())
+}
+
+fn import_sqlite(args: &Args, db: &Path, console: &mut Console) -> Result<(), Failure> {
+    let input = import_input(args)?;
+    let checked = crate::tenant_export::check(input)?;
+    let imported = crate::tenant_export::import_sqlite(input, &checked, db)?;
+    let asd = match imported.asd {
+        Some(_) => format!(
+            ", and its ASD judgment store at {}",
+            crate::asd_sync::sqlite_path(db).display()
+        ),
+        None => String::new(),
+    };
+    say(
+        console,
+        format!(
+            "Imported tenant {}'s export of {} into a new SQLite store at {}{asd}:\n{}\n\
+             Serve it with `ctxone-hub --path {}`.",
+            checked.manifest.tenant,
+            checked.manifest.exported_at,
+            db.display(),
+            imported.summary(),
+            db.display()
+        ),
+    );
+    Ok(())
+}
+
+fn import_input(args: &Args) -> Result<&Path, Failure> {
+    args.input
+        .as_deref()
+        .map(Path::new)
+        .ok_or_else(|| Failure::Usage("import needs --in <FILE>, an export".into()))
 }
 
 /// Tell the person running the command what happened.

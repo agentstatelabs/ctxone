@@ -202,8 +202,7 @@ its own tenant's, throttled.
 | `rotate <name>` | Replace a tenant's tokens; print the new one |
 | `disable <name>` / `enable <name>` | Refuse or allow its tokens; data kept |
 | `purge <name>` | Delete every row for the tenant, in AgentStateGraph's tables and the `ctxone_*` tables. Asks for confirmation |
-
-`export <name>` follows with AgentStateGraph's store export.
+| `export <name>` / `import <name>` | Write a tenant's data to a file with AgentStateGraph's store export; load one into an empty tenant, or a new SQLite db |
 
 As built (`server/src/tenant_admin.rs`):
 
@@ -235,6 +234,22 @@ As built (`server/src/tenant_admin.rs`):
   stops it before anything is deleted, so a schema the Hub doesn't know can't
   keep a tenant's rows, and a test checks the list against the schema. The
   tenant's lines leave the file last.
+- `export` (`server/src/tenant_export.rs`) takes a tenant the file lists,
+  enabled or disabled, and writes one new file, `0600`, through a temporary
+  file it links into place, so it never replaces one. It holds
+  `Repository::export_store` bundles of both stores, the data store and
+  `<tenant>.asd`, and the tenant's `ctxone_projects`, `ctxone_project_paths`
+  and `ctxone_sessions` rows as JSON. `ctxone_mcp_sessions` stays behind:
+  it's how open MCP sessions began, which a client replaces with a new
+  session. A store no Hub has opened is exported empty without being created.
+  Each store is read on a connection set to its tenant, so it works as the
+  Hub's own role with row-level security on.
+- `import` reads the whole file through first, verifying every record, then
+  holds the tenant's open lock, refuses a tenant with refs in either store or
+  rows in those tables, and loads each store with `Repository::import_store`
+  and the rows in one transaction. `import --path <db>` makes a new SQLite db,
+  and `<db>.asd.db` beside it if the export has ASD judgment, for a
+  single-tenant Hub.
 
 ## Isolation
 

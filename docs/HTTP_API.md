@@ -1271,7 +1271,10 @@ own origin with `--allowed-origin`, since that's where Lens calls from; with no
   them, keeping the tenant's data. `purge <name>` deletes the data of a tenant
   the file lists as disabled from the database (`--database-url`, or
   `DATABASE_URL`), and then its tokens. It asks for the tenant's name first unless given `--yes`, and waits a
-  minute so that every Hub has closed the tenant.
+  minute so that every Hub has closed the tenant. `export <name> --out <file>`
+  writes all of a tenant's data to a new file, and `import <name> --in <file>`
+  loads one into a tenant whose stores are empty, or with `--path <db>` into a
+  new single-tenant SQLite db ([DEPLOYMENT.md](DEPLOYMENT.md#export-and-import-a-tenant)).
 - **It's re-read every second,** so adding a tenant or rotating a token needs no
   restart. A file with a bad line stops the hub at startup. Later, a bad line is
   skipped with a warning and the rest apply, so a typo locks out only that line.
